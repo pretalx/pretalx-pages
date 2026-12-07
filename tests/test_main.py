@@ -265,6 +265,20 @@ def test_public_page_view(client, event, page):
 
 
 @pytest.mark.django_db
+def test_public_page_view_non_public_event(client, orga_user, event, page):
+    event.is_public = False
+    event.save()
+    url = reverse(
+        "plugins:pretalx_pages:show", kwargs={"event": event.slug, "slug": page.slug}
+    )
+
+    assert client.get(url).status_code == 404
+
+    client.force_login(orga_user)
+    assert client.get(url).status_code == 200
+
+
+@pytest.mark.django_db
 def test_public_page_view_fediverse_handle(client, event):
     with scopes_disabled():
         Page.objects.create(

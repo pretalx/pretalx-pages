@@ -19,6 +19,7 @@ from django.views.generic import (
 )
 from i18nfield.forms import I18nModelForm
 
+from pretalx.cfp.views.event import EventPageMixin
 from pretalx.common.templatetags import rich_text
 from pretalx.common.views.generic import OrgaTableMixin
 from pretalx.common.views.mixins import (
@@ -93,10 +94,10 @@ def page_move(request, page, up=True):
         raise Http404(_("The requested page does not exist."))
 
     try:
-        page = request.event.pages.get(slug__iexact=page)
+        page = request.event.pretalx_pages.get(slug__iexact=page)
     except Page.DoesNotExist as e:
         raise Http404(_("The requested page does not exist.")) from e
-    pages = list(request.event.pages.order_by("position", "title"))
+    pages = list(request.event.pretalx_pages.order_by("position", "title"))
 
     index = pages.index(page)
     if index != 0 and up:
@@ -242,7 +243,7 @@ class PageCreate(EventPermissionRequired, PageEditorMixin, CreateView):
     def form_valid(self, form):
         form.instance.event = self.request.event
         form.instance.position = (
-            self.request.event.pages.aggregate(p=Max("position"))["p"] or 0
+            self.request.event.pretalx_pages.aggregate(p=Max("position"))["p"] or 0
         ) + 1
         messages.success(self.request, _("The new page has been created."))
         ret = super().form_valid(form)
@@ -262,7 +263,7 @@ class PageCreate(EventPermissionRequired, PageEditorMixin, CreateView):
 
 
 @method_decorator(csp_update({"img-src": "*"}), name="dispatch")
-class ShowPageView(TemplateView):
+class ShowPageView(EventPageMixin, TemplateView):
     template_name = "pretalx_pages/show.html"
 
     def get_page(self):
