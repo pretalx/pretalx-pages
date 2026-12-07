@@ -252,6 +252,41 @@ def test_move_nonexistent_page_404(orga_client, event):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("order", "expected_positions"), (("footer,page", (1, 0)), ("", (0, 1)))
+)
+def test_page_list_reorder(
+    orga_client, event, page, footer_page, order, expected_positions
+):
+    pks = {"page": page.pk, "footer": footer_page.pk}
+    data = {"order": ",".join(str(pks[key]) for key in order.split(",") if key)}
+    response = orga_client.post(
+        reverse("plugins:pretalx_pages:index", kwargs={"event": event.slug}), data
+    )
+    assert response.status_code == 200
+    with scopes_disabled():
+        page.refresh_from_db()
+        footer_page.refresh_from_db()
+    assert (page.position, footer_page.position) == expected_positions
+
+
+@pytest.mark.django_db
+def test_page_list_reorder_foreign_page_404(orga_client, event, other_event, page):
+    with scopes_disabled():
+        foreign = Page.objects.create(
+            event=other_event, title="Foreign", slug="foreign", text="x"
+        )
+    response = orga_client.post(
+        reverse("plugins:pretalx_pages:index", kwargs={"event": event.slug}),
+        {"order": f"{foreign.pk},{page.pk}"},
+    )
+    assert response.status_code == 404
+    with scopes_disabled():
+        page.refresh_from_db()
+    assert page.position == 0
+
+
+@pytest.mark.django_db
 def test_public_page_view(client, event, page):
     response = client.get(
         reverse(
