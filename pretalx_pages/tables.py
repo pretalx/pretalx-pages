@@ -49,7 +49,7 @@ class PageTable(DragsortTable):
 
     @classmethod
     def base_queryset(cls, event, user):
-        return event.pages.all()
+        return event.pretalx_pages.all()
 
     def get_dragsort_url(self):
         return self.get_list_url(self.event)

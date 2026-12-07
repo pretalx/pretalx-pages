@@ -1,6 +1,7 @@
 from django.core.validators import RegexValidator
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from django_scopes import ScopedManager
 from i18nfield.fields import I18nCharField, I18nTextField
 
 from pretalx.common.models.mixins import LogMixin
@@ -9,7 +10,9 @@ from pretalx.event.models import Event
 
 
 class Page(LogMixin, models.Model):
-    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="pages")
+    event = models.ForeignKey(
+        Event, on_delete=models.CASCADE, related_name="pretalx_pages"
+    )
     slug = models.CharField(
         max_length=150,
         db_index=True,
@@ -37,6 +40,8 @@ class Page(LogMixin, models.Model):
     )
 
     log_prefix = "pretalx_pages.page"
+
+    objects = ScopedManager(event="event")
 
     class Meta:
         ordering = ["position", "title"]

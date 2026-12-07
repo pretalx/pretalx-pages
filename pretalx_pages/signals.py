@@ -16,7 +16,7 @@ from .models import Page
 from .tables import PageTable
 
 
-@receiver(nav_event)
+@receiver(nav_event, dispatch_uid="pretalx_pages_nav_event")
 def show_pages_to_orgnisers(sender, request=None, **kwargs):
     if not request.user.has_perm("event.update_event", request.event):
         return []
@@ -41,7 +41,7 @@ def event_copy_data_receiver(sender, other, **kwargs):
         p.save()
 
 
-@receiver(signal=activitylog_display)
+@receiver(signal=activitylog_display, dispatch_uid="pretalx_pages_activitylog_display")
 def pretalx_activitylog_display(sender, activitylog, **kwargs):
     event_type = activitylog.action_type
     names = {
@@ -52,7 +52,9 @@ def pretalx_activitylog_display(sender, activitylog, **kwargs):
     return names.get(event_type)
 
 
-@receiver(signal=activitylog_object_link)
+@receiver(
+    signal=activitylog_object_link, dispatch_uid="pretalx_pages_activitylog_object_link"
+)
 def pretalx_activitylog_object_link(sender, activitylog, **kwargs):
     if isinstance(activitylog.content_object, Page):
         url = build_absolute_uri(

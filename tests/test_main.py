@@ -3,11 +3,13 @@ import io
 
 import pytest
 from django.urls import reverse
-from django_scopes import scopes_disabled
+from django_scopes import scope, scopes_disabled
 
 from pretalx.common.models.exports import TableExport
 from pretalx.common.tables.export import get_exportable_tables, render_export
 from pretalx.event.domain.plugins import disable_plugin
+from pretalx.person.enums import EmailVerificationState
+from pretalx.person.models import User
 
 from pretalx_pages.models import Page
 from pretalx_pages.signals import (
@@ -38,11 +40,42 @@ def test_orga_can_list_pages_with_pages(orga_client, event, page):
 
 
 @pytest.mark.django_db
-def test_reviewer_cannot_list_pages(review_client, event):
-    response = review_client.get(
-        reverse("plugins:pretalx_pages:index", kwargs={"event": event.slug})
+@pytest.mark.parametrize("user_kind", ("anonymous", "no_access", "reviewer"))
+@pytest.mark.parametrize(
+    ("url_name", "method", "with_page"),
+    (
+        ("index", "get", False),
+        ("create", "get", False),
+        ("edit", "get", True),
+        ("delete", "post", True),
+    ),
+)
+def test_orga_views_reject_unauthorised(
+    client, event, page, review_user, user_kind, url_name, method, with_page
+):
+    if user_kind == "reviewer":
+        client.force_login(review_user)
+    elif user_kind == "no_access":
+        client.force_login(
+            User.objects.create_user(
+                email="nobody@example.org",
+                password="nobodypw1!",
+                email_verification_state=EmailVerificationState.VERIFIED,
+            )
+        )
+    kwargs = {"event": event.slug}
+    if with_page:
+        kwargs["page"] = page.slug
+    response = getattr(client, method)(
+        reverse(f"plugins:pretalx_pages:{url_name}", kwargs=kwargs)
     )
-    assert response.status_code == 404
+    if user_kind == "anonymous":
+        assert response.status_code == 302
+        assert "/login/" in response.url
+    else:
+        assert response.status_code == 404
+    with scopes_disabled():
+        assert Page.objects.filter(pk=page.pk).exists()
 
 
 @pytest.mark.django_db
@@ -134,36 +167,6 @@ def test_orga_can_delete_page(orga_client, event, page, next_url, follows_next):
     )
     with scopes_disabled():
         assert not Page.objects.filter(event=event, slug="test-page").exists()
-
-
-@pytest.mark.django_db
-def test_reviewer_cannot_create_page(review_client, event):
-    response = review_client.get(
-        reverse("plugins:pretalx_pages:create", kwargs={"event": event.slug})
-    )
-    assert response.status_code == 404
-
-
-@pytest.mark.django_db
-def test_reviewer_cannot_edit_page(review_client, event, page):
-    response = review_client.get(
-        reverse(
-            "plugins:pretalx_pages:edit",
-            kwargs={"event": event.slug, "page": page.slug},
-        )
-    )
-    assert response.status_code == 404
-
-
-@pytest.mark.django_db
-def test_reviewer_cannot_delete_page(review_client, event, page):
-    response = review_client.post(
-        reverse(
-            "plugins:pretalx_pages:delete",
-            kwargs={"event": event.slug, "page": page.slug},
-        )
-    )
-    assert response.status_code == 404
 
 
 @pytest.mark.django_db
@@ -309,15 +312,16 @@ def test_footer_links(event, footer_page, page):
     class FakeRequest:
         pass
 
-    result = footer_link_pages(sender=event, request=FakeRequest())
+    with scope(event=event):
+        result = footer_link_pages(sender=event, request=FakeRequest())
     assert len(result) == 1
     assert result[0]["label"] == footer_page.title
 
 
 @pytest.mark.django_db
 def test_event_copy(event, other_event, page, footer_page):
-    event_copy_data_receiver(sender=other_event, other=event.slug)
     with scopes_disabled():
+        event_copy_data_receiver(sender=other_event, other=event.slug)
         assert Page.objects.filter(event=other_event).count() == 2
 
 
@@ -500,19 +504,20 @@ def test_page_table_exportable_only_with_plugin_enabled(event):
 @pytest.mark.django_db
 def test_page_export_renders_csv(event, orga_user, page, footer_page):
     output = io.BytesIO()
-    render_export(
-        event,
-        orga_user,
-        {
-            "table": "PageTable",
-            "columns": ["title", "slug", "position", "link_in_footer", "text"],
-            "ordering": [],
-            "filters": {},
-            "serializer": "csv",
-            "serializer_options": {},
-        },
-        output,
-    )
+    with scope(event=event):
+        render_export(
+            event,
+            orga_user,
+            {
+                "table": "PageTable",
+                "columns": ["title", "slug", "position", "link_in_footer", "text"],
+                "ordering": [],
+                "filters": {},
+                "serializer": "csv",
+                "serializer_options": {},
+            },
+            output,
+        )
 
     rows = list(csv.reader(io.StringIO(output.getvalue().decode("utf-8-sig"))))
     assert rows == [
